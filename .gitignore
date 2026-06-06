@@ -361,3 +361,7 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Ignore uploaded outfits images in development
+**/wwwroot/files/outfits/
+**/wwwroot/image/

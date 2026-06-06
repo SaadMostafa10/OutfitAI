@@ -8,6 +8,7 @@ using Microsoft.Extensions.Configuration;
 using Services.Abstractions;
 using Services.Abstractions.Outfit;
 using Services.Abstractions.URLService;
+using Services.AttachmentService;
 using Services.Specifications;
 using Shared;
 using Shared.Dtos.OutfitDtos;
@@ -30,108 +31,13 @@ namespace Services.Outfit
     {
         public async Task<OutfitResultDto> AnalyzeAndSaveOutfitAsync(string userId, OutfitRequestDto request)
         {
-            // 1. Validation: Ensure all 5 images are provided
+            ValidateOutfitRequest(request);
 
-            if (request.Top == null || request.Top.Length == 0 ||
-                request.Bottom == null || request.Bottom.Length == 0)
-                throw new OutfitImagesRequiredException();
+            var aiResult = await GetAiAnalysisResultAsync(request);
 
-            var providedImages = new[] { request.Top, request.Bottom, request.Shoe, request.Bag, request.Accessory }
-                      .Where(i => i != null && i.Length > 0);
+            await SaveOutfitHistoryAsync(userId, request, aiResult);
 
-            // 2. Validation: Ensure all files are images
-            if (providedImages.Any(i => !i.ContentType.StartsWith("image/")))
-                throw new InvalidImageFileException();
-
-
-            var blankPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/image/White.jpg");
-            var blankBytes = await File.ReadAllBytesAsync(blankPath);
-            var blankBase64 = Convert.ToBase64String(blankBytes);
-
-
-            // 3. Prepare the request for Flask AI (Base64Async)
-            var aiRequest = new
-            {
-                top = await ToBase64Async(request.Top),
-                bottom = await ToBase64Async(request.Bottom),
-                shoe = await ToBase64Async(request.Shoe, blankBase64),
-                bag = await ToBase64Async(request.Bag, blankBase64),
-                accessory = await ToBase64Async(request.Accessory, blankBase64)
-            };
- 
-
-            //var jsonContent = new StringContent(JsonSerializer.Serialize(aiRequest), Encoding.UTF8, "application/json");
-
-            //// 4.Send data to Flask AI server
-            //var response = await httpClient.PostAsync("diagnose", jsonContent);
-            
-            //if (!response.IsSuccessStatusCode)
-            //    throw new OutfitAnalysisFailedException();
-            
-            //var resultContent = await response.Content.ReadAsStringAsync();
-
-            try
-            {
-                // 5. Deserialize AI Response using your OutfitResultDto
-
-                /// Use this Hardcoded data instead:
-                 var aiResult = new OutfitResultDto
-                {
-                 OriginalScore = 0.755f,
-                 ImprovedScore = 0.900f,
-                 IsCompatible = true,
-                 Replacements = new Dictionary<string, string>
-                    {
-                        { "Shoe", "White Sneaker" },
-                        { "Accessory", "Silver Watch" }
-                    }
-                }
-                ;
-                // --- MOCK END ---
-                //var aiResult = JsonSerializer.Deserialize<OutfitResultDto>(resultContent);
-                if (aiResult == null)
-                    throw new InvalidOutfitAnalysisResultException();
-
-                // 6.Upload images to server storage for history
-                // Note: only upload if the AI analysis was successful
-                string topPath = await attachmentService.UploadAsync(request.Top, "outfits") ?? "";
-                string bottomPath = await attachmentService.UploadAsync(request.Bottom, "outfits") ?? "";
-                //string shoePath = await attachmentService.UploadAsync(request.Shoe, "outfits") ?? "";
-                //string accessoryPath = await attachmentService.UploadAsync(request.Accessory, "outfits") ?? "";
-                //string bagPath = await attachmentService.UploadAsync(request.Bag, "outfits") ?? "";
-                string shoePath = request.Shoe != null ? await attachmentService.UploadAsync(request.Shoe, "outfits") ?? "" : "";
-                string accessoryPath = request.Accessory != null ? await attachmentService.UploadAsync(request.Accessory, "outfits") ?? "" : "";
-                string bagPath = request.Bag != null ? await attachmentService.UploadAsync(request.Bag, "outfits") ?? "" : "";
-
-                // 7.Save to History table
-                var history = new OutfitHistory
-                {
-                    UserId = userId,
-                    TopImagePath = topPath,
-                    BottomImagePath = bottomPath,
-                    ShoeImagePath = shoePath,
-                    AccessoryImagePath = accessoryPath,
-                    BagImagePath = bagPath,
-                    OriginalScore = aiResult.OriginalScore,
-                    ImprovedScore = aiResult.ImprovedScore ?? 0f, 
-                    IsCompatible = aiResult.IsCompatible,
-
-                    ReplacementsJson = aiResult.Replacements != null
-                        ? JsonSerializer.Serialize(aiResult.Replacements)
-                        : null,
-                    CreatedAt = DateTime.UtcNow
-                };
-
-                await unitOfWork.Repository<OutfitHistory>().AddAsync(history);
-                await unitOfWork.CompleteAsync();
-
-                // 8. Return result to mobile app
-                return aiResult;
-            }
-            catch (JsonException)
-            {
-                throw new InvalidAiResponseFormatException();
-            }
+            return aiResult;
             
         }
         
@@ -216,6 +122,113 @@ namespace Services.Outfit
             using var ms = new MemoryStream();
             await file.CopyToAsync(ms);
             return Convert.ToBase64String(ms.ToArray());
+        }
+
+        private Task<string> UploadFileAsync(IFormFile? file, string folder)
+        {
+            if (file == null)
+                return Task.FromResult("");
+            return attachmentService.UploadAsync(file, folder)!;
+        }
+        private void ValidateOutfitRequest(OutfitRequestDto request)
+        {
+            if (request.Top == null || request.Top.Length == 0 ||
+                request.Bottom == null || request.Bottom.Length == 0)
+                throw new OutfitImagesRequiredException();
+
+            var providedImages = new[] { request.Top, request.Bottom, request.Shoe, request.Bag, request.Accessory }
+                                  .Where(i => i != null && i.Length > 0);
+
+            if (providedImages.Any(i => i == null || !i.ContentType.StartsWith("image/")))
+                throw new InvalidImageFileException();
+        }
+        private async Task<OutfitResultDto> GetAiAnalysisResultAsync(OutfitRequestDto request)
+        {
+            // Fake Response
+            var aiResult = new OutfitResultDto
+            {
+                OriginalScore = 0.755f,
+                ImprovedScore = 0.900f,
+                IsCompatible = true,
+                Replacements = new Dictionary<string, string>
+                {
+                    { "Shoe", "White Sneaker" },
+                    { "Accessory", "Silver Watch" }
+                }
+            };
+            return aiResult;
+
+            /*
+            var blankPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "image", "White.jpg");
+            var blankBytes = await File.ReadAllBytesAsync(blankPath);
+            var blankBase64 = Convert.ToBase64String(blankBytes);
+
+            var aiRequest = new
+            {
+                top = await ToBase64Async(request.Top),
+                bottom = await ToBase64Async(request.Bottom),
+                shoe = await ToBase64Async(request.Shoe, blankBase64),
+                bag = await ToBase64Async(request.Bag, blankBase64),
+                accessory = await ToBase64Async(request.Accessory, blankBase64)
+            };
+
+            var jsonContent = new StringContent(JsonSerializer.Serialize(aiRequest), Encoding.UTF8, "application/json");
+            var response = await httpClient.PostAsync("diagnose", jsonContent);
+
+            if (!response.IsSuccessStatusCode)
+                throw new OutfitAnalysisFailedException();
+
+            var resultContent = await response.Content.ReadAsStringAsync();
+
+            try
+            {
+                var aiRealResult = JsonSerializer.Deserialize<OutfitResultDto>(resultContent);
+
+                if (aiRealResult == null)
+                    throw new InvalidOutfitAnalysisResultException();
+
+                return aiRealResult;
+            }
+            catch (JsonException)
+            {
+                throw new InvalidAiResponseFormatException();
+            }
+            */
+        }
+        private async Task SaveOutfitHistoryAsync(string userId, OutfitRequestDto request, OutfitResultDto aiResult)
+        {
+            var topTask = UploadFileAsync(request.Top, "outfits");
+            var bottomTask = UploadFileAsync(request.Bottom, "outfits");
+            var shoeTask = UploadFileAsync(request.Shoe, "outfits");
+            var accessoryTask = UploadFileAsync(request.Accessory, "outfits");
+            var bagTask = UploadFileAsync(request.Bag, "outfits");
+
+            await Task.WhenAll(topTask, bottomTask, shoeTask, accessoryTask, bagTask);
+
+            string topPath = topTask.Result;
+            string bottomPath = bottomTask.Result;
+            string shoePath = shoeTask.Result;
+            string accessoryPath = accessoryTask.Result;
+            string bagPath = bagTask.Result;
+
+            var history = new OutfitHistory
+            {
+                UserId = userId,
+                TopImagePath = topPath,
+                BottomImagePath = bottomPath,
+                ShoeImagePath = shoePath,
+                AccessoryImagePath = accessoryPath,
+                BagImagePath = bagPath,
+                OriginalScore = aiResult.OriginalScore,
+                ImprovedScore = aiResult.ImprovedScore ?? 0f,
+                IsCompatible = aiResult.IsCompatible,
+                ReplacementsJson = aiResult.Replacements != null
+                    ? JsonSerializer.Serialize(aiResult.Replacements)
+                    : null,
+                CreatedAt = DateTime.UtcNow
+            };
+            await unitOfWork.Repository<OutfitHistory>().AddAsync(history);
+            await unitOfWork.CompleteAsync();
         }
 
     }
