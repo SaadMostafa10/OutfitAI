@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <Folder Include="wwwroot\files\outfits\" />
+    <Folder Include="wwwroot\Image2FakeR\Top\" />
   </ItemGroup>
 
 </Project>
