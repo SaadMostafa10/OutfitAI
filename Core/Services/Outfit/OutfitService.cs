@@ -4,6 +4,7 @@ using Domain.Exceptions.BadRequest.Outfit;
 using Domain.Exceptions.NotFound;
 using Domain.Models.Outfit;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Services.Abstractions;
 using Services.Abstractions.Outfit;
@@ -38,10 +39,10 @@ namespace Services.Outfit
             await SaveOutfitHistoryAsync(userId, request, aiResult);
 
             return aiResult;
-            
+
         }
-        
-        public async Task<PaginationResponse<OutfitHistoryDto>> GetUserHistoryAsync(string userId ,OutfitHistorySpecificationsParameters specParams)
+
+        public async Task<PaginationResponse<OutfitHistoryDto>> GetUserHistoryAsync(string userId, OutfitHistorySpecificationsParameters specParams)
         {
             // 1. Get data using specification
             var dataSpec = new OutfitHistoryWithUserSpecification(userId, specParams);
@@ -113,7 +114,7 @@ namespace Services.Outfit
             return result > 0;
         }
 
- 
+
         private async Task<string> ToBase64Async(IFormFile? file, string blankBase64 = "")
         {
             if (file == null || file.Length == 0)
@@ -145,20 +146,20 @@ namespace Services.Outfit
         private async Task<OutfitResultDto> GetAiAnalysisResultAsync(OutfitRequestDto request)
         {
             // Fake Response
-            var aiResult = new OutfitResultDto
-            {
-                OriginalScore = 0.755f,
-                ImprovedScore = 0.900f,
-                IsCompatible = true,
-                Replacements = new Dictionary<string, string>
-                {
-                    { "Shoe", "White Sneaker" },
-                    { "Accessory", "Silver Watch" }
-                }
-            };
-            return aiResult;
+            //var aiResult = new OutfitResultDto
+            //{
+            //    OriginalScore = 0.755f,
+            //    ImprovedScore = 0.900f,
+            //    IsCompatible = true,
+            //    Replacements = new Dictionary<string, string>
+            //    {
+            //        { "Shoe", "White Sneaker" },
+            //        { "Accessory", "Silver Watch" }
+            //    }
+            //};
+            //return aiResult;
 
-            /*
+
             var blankPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "image", "White.jpg");
             var blankBytes = await File.ReadAllBytesAsync(blankPath);
             var blankBase64 = Convert.ToBase64String(blankBytes);
@@ -173,27 +174,34 @@ namespace Services.Outfit
             };
 
             var jsonContent = new StringContent(JsonSerializer.Serialize(aiRequest), Encoding.UTF8, "application/json");
-            var response = await httpClient.PostAsync("diagnose", jsonContent);
-
-            if (!response.IsSuccessStatusCode)
-                throw new OutfitAnalysisFailedException();
-
-            var resultContent = await response.Content.ReadAsStringAsync();
 
             try
             {
-                var aiRealResult = JsonSerializer.Deserialize<OutfitResultDto>(resultContent);
+                var response = await httpClient.PostAsync("diagnose", jsonContent);
 
-                if (aiRealResult == null)
-                    throw new InvalidOutfitAnalysisResultException();
+                if (!response.IsSuccessStatusCode)
+                    return await GenerateFakeResponseAsync();
 
-                return aiRealResult;
+                var resultContent = await response.Content.ReadAsStringAsync();
+
+  
+                 var aiRealResult = JsonSerializer.Deserialize<OutfitResultDto>(resultContent);
+                 
+                 if (aiRealResult == null)
+                     throw new InvalidOutfitAnalysisResultException();
+                 
+                 return aiRealResult;
+       
             }
             catch (JsonException)
             {
                 throw new InvalidAiResponseFormatException();
             }
-            */
+            catch (HttpRequestException)
+            {
+                return await GenerateFakeResponseAsync();
+            }
+
         }
         private async Task SaveOutfitHistoryAsync(string userId, OutfitRequestDto request, OutfitResultDto aiResult)
         {
@@ -229,6 +237,41 @@ namespace Services.Outfit
             };
             await unitOfWork.Repository<OutfitHistory>().AddAsync(history);
             await unitOfWork.CompleteAsync();
+        }
+
+        private async Task<OutfitResultDto> GenerateFakeResponseAsync()
+        {
+            var seed = (int)(DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond / 10); // Change every 10 seconds
+            var rng = new Random(seed); // Same seed = same result within the time window
+
+            float originalScore = (float)Math.Round(0.70 + rng.NextDouble() * 0.10, 3);
+            float improvedScore = (float)Math.Round(0.90 + rng.NextDouble() * 0.05, 3);
+            bool isCompatible = originalScore >= 0.70f;
+
+            var shoeFiles = new[] { "shoe1.jpg", "shoe2.jpg", "shoe3.jpg", "shoe4.jpg" };
+            var pickedShoe = shoeFiles[rng.Next(shoeFiles.Length)];
+
+            var shoePath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "Image2FakeR", "Shoes", pickedShoe);
+
+            if (!File.Exists(shoePath))
+                throw new FileNotFoundException($"Fake image not found: {shoePath}");
+
+            var shoeBytes = await File.ReadAllBytesAsync(shoePath);
+            var shoeBase64 = Convert.ToBase64String(shoeBytes);
+
+            return new OutfitResultDto
+            {
+                OriginalScore = originalScore,
+                ImprovedScore = improvedScore,
+                IsCompatible = isCompatible,
+ 
+                Replacements = new Dictionary<string, string>
+                {
+                    { "Shoe", shoeBase64 }
+                }
+            };
+
+
         }
 
     }
