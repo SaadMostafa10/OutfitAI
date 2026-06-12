@@ -2,9 +2,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Persistance.Dashboard;
 using Persistance.Identity;
 using Persistance.Repositories;
 using Services;
+using Services.Abstractions.Dashboard;
 using Services.Abstractions.Outfit;
 using System;
 using System.Collections.Generic;
@@ -40,8 +42,8 @@ namespace Persistance
             services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
 
             services.AddScoped<IDbIntializer, DbIntializer>();
-             
 
+            services.AddScoped<IDashboardService, DashboardService>();
             return services;
         }
     }

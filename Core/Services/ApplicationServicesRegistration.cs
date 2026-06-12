@@ -9,6 +9,7 @@ using Services.MappingProfile;
 using Services.Outfit;
 using Services.UrlService;
 using Shared.Dtos.AuthDtos;
+using Shared.Dtos.OutfitDtos;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,6 +26,7 @@ namespace Services
             services.AddScoped<IServiceManager, ServiceManager>();
             services.AddScoped<IAuthService, AuthService>();
             services.Configure<JwtOptions>(configuration.GetSection("JwtOptions"));
+            services.Configure<AttachmentOptions>(configuration.GetSection("AttachmentOptions"));
             services.AddTransient<IEmailSender, EmailSender>();
             services.AddAutoMapper(typeof(Services.MappingProfile.MappingProfile).Assembly);
             services.AddScoped<ImageUrlResolver>();
