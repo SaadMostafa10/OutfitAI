@@ -21,6 +21,7 @@ namespace OutfitAI.API.Extentions
         public static IServiceCollection RegisterAllServices(this IServiceCollection services, IConfiguration configuration)
         {
             services.AddBuiltInServices();
+            services.AddCustomCors();
             services.AddSwaggerServices();
             services.AddControllers();
             services.AddInfrastructureServices(configuration);
@@ -37,6 +38,20 @@ namespace OutfitAI.API.Extentions
         {
             services.AddControllers();
                return services;
+        }
+        private static IServiceCollection AddCustomCors(this IServiceCollection services)
+        {
+            services.AddCors(options =>
+            {
+                options.AddPolicy("AllowFlutterWeb", policy =>
+                {
+                    policy
+                        .AllowAnyOrigin()
+                        .AllowAnyHeader()
+                        .AllowAnyMethod();
+                });
+            });
+            return services;
         }
         private static IServiceCollection AddSwaggerServices(this IServiceCollection services)
         {
@@ -135,7 +150,7 @@ namespace OutfitAI.API.Extentions
             app.UseStaticFiles();
            
             app.UseHttpsRedirection();
-            //
+            app.UseCors("AllowFlutterWeb"); //Enable CORS  
             app.UseAuthentication();
             app.UseAuthorization();
 
